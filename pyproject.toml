@@ -93,6 +93,9 @@ strict_markers = true
 filterwarnings = [
     "error",
     "ignore::pytest.PytestConfigWarning",
+    # benign netCDF4 binary-compat notice raised when argopy imports it (the same
+    # filter nesma_param's own config carries; needed when its tests run from here)
+    "ignore:numpy.ndarray size changed:RuntimeWarning",
 ]
 log_level = "INFO"
 testpaths = [

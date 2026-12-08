@@ -938,22 +938,31 @@ def convert_to_xarray(fn):
     return ds
 
 
-def open_T_t():
+def open_T_t(path=None):
     """
     Open the estimated arrival time offset data.
+
+    Parameters
+    ----------
+    path : str or Path, optional
+        The ``T_t_estimated.pkl`` to read. Default:
+        ``$NESCAFE23_DATADIR/dataproducts/T_t_estimated.pkl``.
 
     Returns
     -------
     dict
         Dictionary containing the estimated arrival time offset data.
     """
-    data_dir = get_data_dir()
-    T_t_path = data_dir / "dataproducts" / "T_t_estimated.pkl"
+    T_t_path = (
+        Path(path)
+        if path is not None
+        else get_data_dir() / "dataproducts" / "T_t_estimated.pkl"
+    )
     with T_t_path.open("rb") as f:
         return pickle.load(f)
 
 
-def open_receptions(time_slice=(90, 120)):
+def open_receptions(time_slice=(90, 120), t_t_path=None):
     """
     Open all receptions from the NESCAFE23 pilot study and remove tidal time shift.
 
@@ -963,6 +972,9 @@ def open_receptions(time_slice=(90, 120)):
     ----------
     time_slice : tuple of float
         (start, end) time window in seconds. Default is (90, 120).
+    t_t_path : str or Path, optional
+        The ``T_t_estimated.pkl`` holding the tidal shifts. Default:
+        ``$NESCAFE23_DATADIR/dataproducts/T_t_estimated.pkl``.
 
     Returns
     -------
@@ -973,13 +985,17 @@ def open_receptions(time_slice=(90, 120)):
     fs = fsspec.filesystem("")
     fns = fs.glob(f"{data_dir}/dmod/dm*.mat")
 
-    T_t_path = data_dir / "dataproducts" / "T_t_estimated.pkl"
+    T_t_path = (
+        Path(t_t_path)
+        if t_t_path is not None
+        else data_dir / "dataproducts" / "T_t_estimated.pkl"
+    )
     try:
         with T_t_path.open("rb") as f:
             dT_t = pickle.load(f)["dT_t"]
     except FileNotFoundError:
         raise FileNotFoundError(
-            f"T_t_estimated.pkl not found under {data_dir}/dataproducts/.\n"
+            f"{T_t_path} not found.\n"
             "Generate it by running 'nescafe23' and selecting "
             "'compute arrival time offset'."
         ) from None
@@ -993,7 +1009,7 @@ def open_receptions(time_slice=(90, 120)):
     return dss
 
 
-def open_peak_locations():
+def open_peak_locations(path=None):
     """
     Open observed peak locations.
 
@@ -1002,6 +1018,12 @@ def open_peak_locations():
         nescafe23
 
     and selecting **estimate peak locations**.
+
+    Parameters
+    ----------
+    path : str or Path, optional
+        The ``peak_locations.pkl`` to read. Default:
+        ``$NESCAFE23_DATADIR/dataproducts/peak_locations.pkl``.
 
     Returns
     -------
@@ -1015,7 +1037,11 @@ def open_peak_locations():
         If ``dataproducts/peak_locations.pkl`` does not exist under the
         data directory.
     """
-    path = get_data_dir() / "dataproducts" / "peak_locations.pkl"
+    path = (
+        Path(path)
+        if path is not None
+        else get_data_dir() / "dataproducts" / "peak_locations.pkl"
+    )
     if not path.exists():
         raise FileNotFoundError(
             f"Peak locations file not found at {path}.\n"

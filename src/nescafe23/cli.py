@@ -19,15 +19,24 @@ def check_output_exists(*output_paths):
     """
     Decorator to check if output file(s) exist and handle overwrite logic.
 
+    The decorated function gets two keyword arguments:
+
+    - ``force_overwrite`` (default False): run even if the output exists;
+    - ``skip_existing`` (default False): if any output exists, reuse it and skip the
+      function without asking.
+
+    With neither set and an existing output, the user is asked whether to overwrite it.
+
     Parameters
     ----------
     *output_paths : str or callable
-        One or more paths to output files to check, or callables that return paths.
+        One or more paths to output files to check, or callables that take the same
+        arguments as the decorated function and return paths.
     """
 
     def decorator(func):
         @wraps(func)
-        def wrapper(*args, force_overwrite=False, **kwargs):
+        def wrapper(*args, force_overwrite=False, skip_existing=False, **kwargs):
             filepaths = []
             for output_path in output_paths:
                 if callable(output_path):
@@ -39,6 +48,10 @@ def check_output_exists(*output_paths):
             existing_files = [fp for fp in filepaths if fp.exists()]
 
             if not force_overwrite and existing_files:
+                if skip_existing:
+                    print(f"Skipping {func.__name__}: reusing existing output.")
+                    return None
+
                 files_list = "\n".join(str(fp) for fp in existing_files)
                 prompt_message = (
                     f"Output file(s) already exist:\n{files_list}\n"
@@ -147,13 +160,28 @@ def download_fonts():
     print(f"✓ Saved to {dest}")
 
 
-@check_output_exists(lambda: get_data_dir() / "dataproducts" / "T_t_estimated.pkl")
-def compute_arrival_time_offset():
-    """Compute arrival time offset between transmissions using cross-correlations."""
+def _products_dir(out_dir=None) -> Path:
+    """Where the base data products go: ``out_dir``, else ``$NESCAFE23_DATADIR/dataproducts``."""
+    return Path(out_dir) if out_dir is not None else get_data_dir() / "dataproducts"
+
+
+@check_output_exists(lambda out_dir=None: _products_dir(out_dir) / "T_t_estimated.pkl")
+def compute_arrival_time_offset(out_dir=None):
+    """Compute arrival time offset between transmissions using cross-correlations.
+
+    Parameters
+    ----------
+    out_dir : str or Path, optional
+        Directory for ``T_t_estimated.pkl`` and the diagnostic figure. Default:
+        ``$NESCAFE23_DATADIR/dataproducts`` (figure in ``$NESCAFE23_DATADIR/figures``).
+        Pass a separate directory to regenerate the product without touching the
+        shared copy other projects read.
+    """
     print("Estimating arrival time offset using cross-correlations...")
 
     data_dir = get_data_dir()
-    T_t_path = data_dir / "dataproducts" / "T_t_estimated.pkl"
+    T_t_path = _products_dir(out_dir) / "T_t_estimated.pkl"
+    T_t_path.parent.mkdir(parents=True, exist_ok=True)
 
     fs = fsspec.filesystem("")
     fns = fs.glob(str(data_dir / "dmod" / "dm*.mat"))
@@ -245,11 +273,12 @@ def compute_arrival_time_offset():
     plt.xlabel("transmission number")
     plt.tight_layout()
 
-    figures_dir = data_dir / "figures"
+    figures_dir = data_dir / "figures" if out_dir is None else T_t_path.parent
     figures_dir.mkdir(parents=True, exist_ok=True)
     fig.savefig(
         figures_dir / "common_arrival_time_shift_estimation.pdf", bbox_inches="tight"
     )
+    plt.close(fig)
 
     with T_t_path.open("wb") as f:
         pickle.dump(
@@ -263,8 +292,10 @@ def compute_arrival_time_offset():
     print(f"✓ Saved to {T_t_path}")
 
 
-@check_output_exists(lambda: get_data_dir() / "dataproducts" / "peak_locations.pkl")
-def estimate_peak_locations():
+@check_output_exists(
+    lambda out_dir=None, t_t_path=None: _products_dir(out_dir) / "peak_locations.pkl"
+)
+def estimate_peak_locations(out_dir=None, t_t_path=None):
     """
     Estimate peak arrival locations in time and angle for each transmission.
 
@@ -273,19 +304,31 @@ def estimate_peak_locations():
     transmission.
 
     Requires ``T_t_estimated.pkl`` — run 'compute arrival time offset' first.
+
+    Parameters
+    ----------
+    out_dir : str or Path, optional
+        Directory for ``peak_locations.pkl``. Default:
+        ``$NESCAFE23_DATADIR/dataproducts``.
+    t_t_path : str or Path, optional
+        The ``T_t_estimated.pkl`` to remove the tidal shift with. Default:
+        ``T_t_estimated.pkl`` in the same directory as the output.
     """
     from nescafe23.data import open_receptions
     from nescafe23.processing import get_peak_location
 
-    data_dir = get_data_dir()
+    products = _products_dir(out_dir)
+    t_t_path = (
+        Path(t_t_path) if t_t_path is not None else products / "T_t_estimated.pkl"
+    )
 
-    if not (data_dir / "dataproducts" / "T_t_estimated.pkl").exists():
+    if not t_t_path.exists():
         raise FileNotFoundError(
-            "T_t_estimated.pkl not found. Run 'nescafe23' and select "
+            f"{t_t_path} not found. Run 'nescafe23' and select "
             "'compute arrival time offset' first."
         )
 
-    dss = open_receptions()
+    dss = open_receptions(t_t_path=t_t_path)
     times, angles, snrs, upper_times, upper_angles, upper_snrs = get_peak_location(dss)
     peak_locations = {
         "times": times,
@@ -296,7 +339,8 @@ def estimate_peak_locations():
         "upper_snrs": upper_snrs,
     }
 
-    out_path = data_dir / "dataproducts" / "peak_locations.pkl"
+    out_path = products / "peak_locations.pkl"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     with out_path.open("wb") as f:
         pickle.dump(peak_locations, f)
 
